@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { Contact, EmailLog } from "@/types";
 import { Send } from "lucide-react";
 
@@ -14,13 +14,17 @@ export default function EmailPage() {
   const [isError, setIsError] = useState(false);
 
   useEffect(() => {
-    apiFetch<Contact[]>("/contacts.php").then(setContacts);
+    supabase.from("contacts").select("*").order("name").then(({ data }) => setContacts(data ?? []));
     fetchLogs();
   }, []);
 
   async function fetchLogs() {
-    const data = await apiFetch<EmailLog[]>("/emails.php");
-    setLogs(data);
+    const { data } = await supabase
+      .from("email_logs")
+      .select("*, contact:contacts(name, email)")
+      .order("sent_at", { ascending: false })
+      .limit(20);
+    setLogs((data as EmailLog[]) ?? []);
   }
 
   async function handleSend(e: React.FormEvent) {
@@ -28,17 +32,23 @@ export default function EmailPage() {
     setSending(true);
     setMessage("");
     setIsError(false);
-    try {
-      await apiFetch("/send-email.php", { method: "POST", body: JSON.stringify(form) });
+
+    const res = await fetch("/api/send-email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+
+    if (res.ok) {
       setMessage("Email sent successfully!");
       setForm({ contact_id: "", subject: "", body: "" });
       fetchLogs();
-    } catch (e: unknown) {
+    } else {
+      const err = await res.json();
       setIsError(true);
-      setMessage(e instanceof Error ? e.message : "Failed to send email");
-    } finally {
-      setSending(false);
+      setMessage(`Error: ${err.error}`);
     }
+    setSending(false);
   }
 
   return (

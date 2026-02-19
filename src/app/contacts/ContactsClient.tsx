@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { Contact } from "@/types";
 import { UserPlus, Trash2 } from "lucide-react";
 
@@ -20,14 +20,10 @@ export default function ContactsClient() {
   const [error, setError] = useState("");
 
   async function fetchContacts() {
-    try {
-      const data = await apiFetch<Contact[]>("/contacts.php");
-      setContacts(data);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to load contacts");
-    } finally {
-      setLoading(false);
-    }
+    const { data, error } = await supabase.from("contacts").select("*").order("created_at", { ascending: false });
+    if (error) setError(error.message);
+    else setContacts(data ?? []);
+    setLoading(false);
   }
 
   useEffect(() => { fetchContacts(); }, []);
@@ -36,20 +32,18 @@ export default function ContactsClient() {
     e.preventDefault();
     setSaving(true);
     setError("");
-    try {
-      await apiFetch("/contacts.php", { method: "POST", body: JSON.stringify(form) });
+    const { error } = await supabase.from("contacts").insert([form]);
+    if (error) setError(error.message);
+    else {
       setForm({ name: "", email: "", phone: "", company: "", status: "lead", notes: "" });
       setShowForm(false);
       fetchContacts();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to save contact");
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   }
 
   async function handleDelete(id: string) {
-    await apiFetch(`/contacts.php?id=${id}`, { method: "DELETE" });
+    await supabase.from("contacts").delete().eq("id", id);
     setContacts((prev) => prev.filter((c) => c.id !== id));
   }
 

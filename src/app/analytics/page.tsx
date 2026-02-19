@@ -1,39 +1,51 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
 import { Users, Mail, TrendingUp } from "lucide-react";
 
 const PIE_COLORS = ["#f59e0b", "#22c55e", "#6b7280"];
 
-interface AnalyticsData {
-  stats: { total: number; leads: number; active: number; inactive: number; emails: number };
-  monthly: { month: string; contacts: number }[];
-}
-
 export default function AnalyticsPage() {
-  const [data, setData] = useState<AnalyticsData | null>(null);
+  const [stats, setStats] = useState({ total: 0, leads: 0, active: 0, inactive: 0, emails: 0 });
+  const [monthly, setMonthly] = useState<{ month: string; contacts: number }[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   useEffect(() => {
-    apiFetch<AnalyticsData>("/analytics.php")
-      .then(setData)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Failed to load analytics"))
-      .finally(() => setLoading(false));
+    async function load() {
+      const [{ data: contacts }, { count: emailCount }] = await Promise.all([
+        supabase.from("contacts").select("created_at, status"),
+        supabase.from("email_logs").select("*", { count: "exact", head: true }),
+      ]);
+
+      const all = contacts ?? [];
+      setStats({
+        total: all.length,
+        leads: all.filter((c) => c.status === "lead").length,
+        active: all.filter((c) => c.status === "active").length,
+        inactive: all.filter((c) => c.status === "inactive").length,
+        emails: emailCount ?? 0,
+      });
+
+      const byMonth: Record<string, number> = {};
+      all.forEach((c) => {
+        const m = new Date(c.created_at).toLocaleString("default", { month: "short", year: "2-digit" });
+        byMonth[m] = (byMonth[m] ?? 0) + 1;
+      });
+      setMonthly(Object.entries(byMonth).map(([month, contacts]) => ({ month, contacts })));
+      setLoading(false);
+    }
+    load();
   }, []);
 
-  if (loading) return <div className="text-gray-400 text-sm">Loading analytics...</div>;
-  if (error) return <div className="text-red-600 text-sm">{error}</div>;
-  if (!data) return null;
-
-  const { stats, monthly } = data;
   const pieData = [
     { name: "Leads", value: stats.leads },
     { name: "Active", value: stats.active },
     { name: "Inactive", value: stats.inactive },
   ];
+
+  if (loading) return <div className="text-gray-400 text-sm">Loading analytics...</div>;
 
   return (
     <div>
